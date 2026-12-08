@@ -652,7 +652,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-dompurify 3.4.18 | LICENSE
+dompurify 3.5.1 | LICENSE
 
 
                                  Apache License
@@ -858,7 +858,7 @@ dompurify 3.4.18 | LICENSE
    limitations under the License.
 
 
-dompurify 3.4.18 | LICENSE-MPL
+dompurify 3.5.1 | LICENSE-MPL
 
 Mozilla Public License Version 2.0
 ==================================

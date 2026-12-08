@@ -157,7 +157,7 @@ async function drain(): Promise<void> {
             // SVG is displayed only as an image; scripts, links and external resources stay inactive.
             const fragment = purifier.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true },
               FORBID_TAGS: ['foreignObject', 'image', 'a'], RETURN_DOM_FRAGMENT: true });
-            const image = fragment.querySelector('svg');
+            const image = fragment?.querySelector('svg');
             if (!image) throw new Error('Missing diagram SVG.');
             svg = new XMLSerializer().serializeToString(image);
             while (diagrams.size && (diagrams.size >= 32 || cacheChars + svg.length > MAX_CACHE_CHARS)) {
@@ -191,8 +191,10 @@ async function drain(): Promise<void> {
           if (!valid()) continue;
           const math = renderToString(source, { displayMode: kind === 'block', output: 'mathml',
             trust: false, strict: 'error', throwOnError: true, maxExpand: 500, maxSize: 20 });
-          node.replaceChildren(purifier.sanitize(math, { USE_PROFILES: { mathMl: true },
-            ADD_TAGS: ['semantics', 'annotation'], ADD_ATTR: ['encoding'], FORBID_TAGS: ['annotation-xml'], RETURN_DOM_FRAGMENT: true }));
+          const fragment = purifier.sanitize(math, { USE_PROFILES: { mathMl: true },
+            ADD_TAGS: ['semantics', 'annotation'], ADD_ATTR: ['encoding'], FORBID_TAGS: ['annotation-xml'], RETURN_DOM_FRAGMENT: true });
+          if (!fragment) throw new Error('Missing sanitized MathML.');
+          node.replaceChildren(fragment);
         }
         block.key = key;
         node.dataset.richState = 'ready';
