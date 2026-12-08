@@ -189,7 +189,7 @@ export function renderMarkdown(source: string, target: HTMLElement, format: Mark
     ALLOW_ARIA_ATTR: false,
     SANITIZE_NAMED_PROPS: true,
     RETURN_DOM_FRAGMENT: true,
-  });
+  }) ?? document.createDocumentFragment();
   for (const node of fragment.querySelectorAll<HTMLElement>('[class]')) {
     for (const value of Array.from(node.classList)) {
       if (!/^(?:tok-[A-Za-z0-9]+|align-(?:left|center|right)|task-list-(?:item|checked)|blocked-image|footnote(?:s|s-list|s-sep|-ref|-item|-backref)|markdown-alert(?:-note|-tip|-important|-warning|-caution|-title)?)$/.test(value)
