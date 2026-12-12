@@ -51,6 +51,37 @@ test('preview preserves unchanged blocks and refreshes document-wide references'
     await page.waitForFunction(() => document.querySelector('#preview')?.childNodes.length === 0);
     await editor.fill('# Recovered');
     await page.waitForFunction(() => document.querySelector('#preview h1')?.textContent === 'Recovered');
+
+    await page.locator('button[data-mode="source"]').click();
+    const multiline = '# Rain\nbow\n\n' + "Český kůň don't 🐎\n".repeat(128);
+    const waitForWords = (count: number) => page.waitForFunction(
+      (expected) => document.querySelector('#word-count')?.textContent === expected, `${count} words`);
+    await editor.fill(multiline);
+    await waitForWords(386);
+    await editor.press('Control+Home');
+    await editor.press('End');
+    const measured = await page.evaluateHandle(() => {
+      const segment = Intl.Segmenter.prototype.segment;
+      let characters = 0;
+      Intl.Segmenter.prototype.segment = function (text) {
+        if (this.resolvedOptions().granularity === 'word') characters += text.length;
+        return segment.call(this, text);
+      };
+      return () => {
+        Intl.Segmenter.prototype.segment = segment;
+        return characters;
+      };
+    });
+    await editor.press('Delete');
+    await waitForWords(385);
+    assert.equal(await preview.locator('h1').textContent(), 'Recovered');
+    await page.locator('button[data-mode="split"]').click();
+    assert.equal(await preview.locator('h1').innerText(), 'Rainbow');
+    const characters = await measured.evaluate(finish => finish());
+    assert.ok(characters < multiline.length - 1, `Recounted ${characters} characters after joining two lines`);
+    await editor.press('Control+z');
+    await waitForWords(386);
+    assert.equal(await preview.locator('h1').innerText(), 'Rain');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

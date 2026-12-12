@@ -1,11 +1,11 @@
-import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, type Extension, type Text } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter, drawSelection, highlightActiveLine } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdownLanguage, markdownKeymap } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { decodeMarkdown, encodeMarkdown, FileConflictError, getLocalMarkdownUrl, MAX_FILE_BYTES,
-  createSaveTarget, prepareSaveTarget, readMarkdown, validateMarkdownName, writeMarkdown, type LoadedFile } from './files';
+  createSaveTarget, prepareSaveTarget, readMarkdown, validateMarkdownName, validateSaveSize, writeMarkdown, type LoadedFile } from './files';
 import { renderMarkdown, resetPreview } from './render';
 import { githubSample, initialSample } from './sample';
 import { shell } from './shell';
@@ -37,7 +37,7 @@ const preferencesDialog = setupPreferences(
   },
   () => { previewStale = true; updatePreview(); },
 );
-let wordCounter = new Intl.Segmenter(getLocale(), { granularity: 'word' });
+let countWords = createWordCounter();
 let pluralRules = new Intl.PluralRules(getLocale());
 let numberFormat = new Intl.NumberFormat(getLocale());
 const format = { newline: '\n', bom: false } as const;
@@ -96,6 +96,10 @@ function dirty(): boolean {
   return !editor.state.doc.eq(savedDocument);
 }
 
+function canSave(changed = dirty()): boolean {
+  return !busy && (changed || !current.handle);
+}
+
 function say(message: MessageKey, error = false): void {
   statusKey = message;
   statusError = error;
@@ -106,7 +110,7 @@ function say(message: MessageKey, error = false): void {
 }
 
 function refreshLanguage(): void {
-  wordCounter = new Intl.Segmenter(getLocale(), { granularity: 'word' });
+  countWords = createWordCounter();
   pluralRules = new Intl.PluralRules(getLocale());
   numberFormat = new Intl.NumberFormat(getLocale());
   editor.dispatch({ effects: editorAria.reconfigure(EditorView.contentAttributes.of({ 'aria-label': t('Zdrojový Markdown'), spellcheck: 'false', tabindex: '0' })) });
@@ -135,7 +139,7 @@ function updateStatus(): void {
   element('dirty-state').textContent = t(changed ? 'Neuložené změny' : 'Beze změn');
   element('dirty-state').dataset.dirty = String(changed);
   document.title = `${changed ? '● ' : ''}${current.name} | Margin`;
-  element<HTMLButtonElement>('save-file').disabled = busy || (!changed && !!current.handle);
+  element<HTMLButtonElement>('save-file').disabled = !canSave(changed);
   for (const id of ['new-file', 'open-file', 'save-as']) element<HTMLButtonElement>(id).disabled = busy;
   const position = editor.state.selection.main.head;
   const line = editor.state.doc.lineAt(position);
@@ -143,15 +147,31 @@ function updateStatus(): void {
   element('line-count').textContent = countText(editor.state.doc.lines, '{count} řádek', '{count} řádky', '{count} řádků');
 }
 
+function createWordCounter(): (doc: Text) => number {
+  const segmenter = new Intl.Segmenter(getLocale(), { granularity: 'word' });
+  const counts = new WeakMap<Text, number>();
+  return function count(doc: Text): number {
+    const cached = counts.get(doc);
+    if (cached !== undefined) return cached;
+    // CodeMirror shares unchanged subtrees. Each child ends at a line boundary, so words cannot span children.
+    let words = 0;
+    if (doc.children) {
+      for (const child of doc.children) words += count(child);
+    } else {
+      for (const segment of segmenter.segment(doc.toString())) if (segment.isWordLike) words++;
+    }
+    counts.set(doc, words);
+    return words;
+  };
+}
+
 function updatePreview(): void {
   if (!previewStale) return;
-  const source = editor.state.doc.toString();
-  let words = 0;
-  for (const segment of wordCounter.segment(source)) if (segment.isWordLike) words++;
+  const words = countWords(editor.state.doc);
   element('word-count').textContent = countText(words, '{count} slovo', '{count} slova', '{count} slov');
   if (mode === 'source') return;
   try {
-    renderMarkdown(source, preview, document.documentElement.dataset.markdownFormat === 'strict' ? 'strict' : 'github');
+    renderMarkdown(editor.state.doc.toString(), preview, document.documentElement.dataset.markdownFormat === 'strict' ? 'strict' : 'github');
   } catch {
     say('Náhled nelze vytvořit. Text zůstává v editoru.', true);
     return;
@@ -196,6 +216,8 @@ async function run(action: () => Promise<void>): Promise<void> {
   } catch (error) {
     const message: MessageKey = error instanceof FileConflictError
       ? 'Soubor se změnil v jiné aplikaci. Použijte Uložit jako a zachovejte obě verze.'
+      : error instanceof DOMException && error.name === 'NoModificationAllowedError'
+      ? 'Soubor nelze zamknout pro zápis. Zkuste to znovu nebo použijte Uložit jako.'
       : error instanceof DOMException ? 'Operace se nezdařila. Ověřte oprávnění k souboru. Text zůstává v editoru.'
       : error instanceof Error && isMessageKey(error.message) ? error.message : 'Operace se nezdařila. Text zůstává v editoru.';
     say(message, true);
@@ -288,15 +310,15 @@ function selectSaveDestination(): Promise<{ directory: FileSystemDirectoryHandle
 }
 
 async function saveFile(saveAs = false): Promise<void> {
+  if (!saveAs && !canSave()) return;
   await run(async () => {
     const snapshot = editor.state.doc;
     const source = snapshot.toString();
-    if (encodeMarkdown(source, current.format).length > MAX_FILE_BYTES) {
-      throw new Error('Text překračuje limit 5 MiB. Před uložením jej zkraťte.');
-    }
+    const bytes = encodeMarkdown(source, current.format);
     let handle = current.handle;
     let baseline = current.bytes;
     if (saveAs || !handle) {
+      validateSaveSize(bytes);
       const destination = await selectSaveDestination();
       if (!destination) return;
       const target = await prepareSaveTarget(destination.directory, destination.name);
@@ -309,7 +331,7 @@ async function saveFile(saveAs = false): Promise<void> {
         ({ handle, baseline } = await createSaveTarget(destination.directory, destination.name));
       }
     }
-    const bytes = await writeMarkdown(handle, source, current.format, baseline);
+    await writeMarkdown(handle, bytes, baseline);
     current = { ...current, name: handle.name, source, bytes, handle };
     savedDocument = snapshot;
     locationLabel = 'Lokální soubor';

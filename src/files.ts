@@ -92,24 +92,30 @@ async function checkBaseline(handle: FileSystemFileHandle, baseline: Uint8Array)
   const file = await handle.getFile();
   if (file.size !== baseline.length) throw new FileConflictError();
   const current = new Uint8Array(await file.arrayBuffer());
-  if (current.length !== baseline.length || current.some((byte, index) => byte !== baseline[index])) {
-    throw new FileConflictError();
+  if (current.length !== baseline.length) throw new FileConflictError();
+  for (let i = 0; i < current.length; i++) {
+    if (current[i] !== baseline[i]) throw new FileConflictError();
   }
+}
+
+export function validateSaveSize(bytes: Uint8Array): void {
+  if (bytes.length > MAX_FILE_BYTES) throw new Error('Text překračuje limit 5 MiB. Před uložením jej zkraťte.');
 }
 
 export async function writeMarkdown(
   handle: FileSystemFileHandle,
-  source: string,
-  format: TextFormat,
+  bytes: Uint8Array<ArrayBuffer>,
   baseline?: Uint8Array,
-): Promise<Uint8Array> {
-  const bytes = encodeMarkdown(source, format);
-  if (bytes.length > MAX_FILE_BYTES) throw new Error('Text překračuje limit 5 MiB. Před uložením jej zkraťte.');
+): Promise<void> {
+  validateSaveSize(bytes);
   if (baseline) await checkBaseline(handle, baseline);
-  const writable = await handle.createWritable();
+  const options = { keepExistingData: false, mode: 'exclusive' } as const;
+  const writable = await handle.createWritable(options);
   try {
     if (baseline) await checkBaseline(handle, baseline);
     await writable.write(bytes);
+    // Other applications can still change the destination while Chrome stages the write.
+    if (baseline) await checkBaseline(handle, baseline);
     await writable.close();
   } catch (error) {
     try {
@@ -119,7 +125,6 @@ export async function writeMarkdown(
     }
     throw error;
   }
-  return bytes;
 }
 
 export function getLocalMarkdownUrl(value: string): URL {

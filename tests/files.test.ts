@@ -86,7 +86,7 @@ test('preparing a missing target does not create it and creation follows confirm
   const target = await createSaveTarget(directory, 'new.md');
   assert.equal(creations, 1);
   assert.deepEqual(target.baseline, new Uint8Array());
-  await writeMarkdown(target.handle, 'nový', { bom: false, newline: '\n' }, target.baseline);
+  await writeMarkdown(target.handle, encoder.encode('nový'), target.baseline);
   assert.deepEqual(fake.contents(), encoder.encode('nový'));
   await assert.rejects(createSaveTarget(directory, 'new.md'), FileConflictError);
   assert.equal(creations, 1);
@@ -101,7 +101,7 @@ test('a target appearing during creation is checked before writing', async () =>
     },
   } as unknown as FileSystemDirectoryHandle;
   const target = await createSaveTarget(directory, 'new.md');
-  await assert.rejects(writeMarkdown(target.handle, 'new', { bom: false, newline: '\n' }, target.baseline), FileConflictError);
+  await assert.rejects(writeMarkdown(target.handle, encoder.encode('new'), target.baseline), FileConflictError);
   assert.equal(fake.created(), 0);
   assert.deepEqual(fake.contents(), encoder.encode('another app'));
 });
@@ -116,7 +116,7 @@ test('preparing an existing target preserves bytes and detects later changes', a
   assert.deepEqual(target.baseline, original);
   assert.equal(fake.created(), 0);
   fake.replace(encoder.encode('external'));
-  await assert.rejects(writeMarkdown(target.handle, 'new', { bom: false, newline: '\n' }, target.baseline), FileConflictError);
+  await assert.rejects(writeMarkdown(target.handle, encoder.encode('new'), target.baseline), FileConflictError);
   assert.equal(fake.created(), 0);
   assert.deepEqual(fake.contents(), encoder.encode('external'));
 });
@@ -128,7 +128,7 @@ test('preparing an existing target preserves its bytes when writing fails', asyn
   const target = await prepareSaveTarget(directory, 'existing.md');
   assert.equal(target.existed, true);
   if (!target.existed) return;
-  await assert.rejects(writeMarkdown(target.handle, 'new', { bom: false, newline: '\n' }, target.baseline), (error) => error === fake.error);
+  await assert.rejects(writeMarkdown(target.handle, encoder.encode('new'), target.baseline), (error) => error === fake.error);
   assert.equal(fake.aborted(), true);
   assert.deepEqual(fake.contents(), original);
 });
@@ -145,7 +145,7 @@ test('lookup propagates permission errors and rejects oversized targets', async 
 
 test('detects same-length changes before opening a writer', async () => {
   const fake = fakeHandle(encoder.encode('new'));
-  await assert.rejects(writeMarkdown(fake.handle, 'edited', { bom: false, newline: '\n' }, encoder.encode('old')), FileConflictError);
+  await assert.rejects(writeMarkdown(fake.handle, encoder.encode('edited'), encoder.encode('old')), FileConflictError);
   assert.equal(fake.created(), 0);
   assert.deepEqual(fake.contents(), encoder.encode('new'));
 });
@@ -162,8 +162,24 @@ test('aborts when the file changes while opening a writer', async () => {
       return writable;
     },
   } as unknown as FileSystemFileHandle;
-  await assert.rejects(writeMarkdown(handle, 'edit', { bom: false, newline: '\n' }, original), FileConflictError);
+  await assert.rejects(writeMarkdown(handle, encoder.encode('edit'), original), FileConflictError);
   assert.equal(fake.created(), 1);
+  assert.equal(fake.aborted(), true);
+  assert.deepEqual(fake.contents(), external);
+});
+
+test('preserves a same-size external edit made while staging the save', async () => {
+  const original = encoder.encode('old');
+  const external = encoder.encode('new');
+  const fake = fakeHandle(original);
+  const writable = await fake.handle.createWritable();
+  const write = writable.write.bind(writable);
+  writable.write = async (data) => {
+    await write(data);
+    fake.replace(external);
+  };
+  fake.handle.createWritable = async () => writable;
+  await assert.rejects(writeMarkdown(fake.handle, encoder.encode('edit'), original), FileConflictError);
   assert.equal(fake.aborted(), true);
   assert.deepEqual(fake.contents(), external);
 });
@@ -174,15 +190,15 @@ test('rejects a size conflict without reading the file or opening a writer', asy
       return { size: MAX_FILE_BYTES + 1 };
     },
   } as unknown as FileSystemFileHandle;
-  await assert.rejects(writeMarkdown(handle, 'edited', { bom: false, newline: '\n' }, encoder.encode('old')), FileConflictError);
+  await assert.rejects(writeMarkdown(handle, encoder.encode('edited'), encoder.encode('old')), FileConflictError);
 });
 
-test('commits and returns encoded bytes only after close', async () => {
+test('commits the exact prepared bytes', async () => {
   const original = encoder.encode('old');
   const fake = fakeHandle(original);
-  const result = await writeMarkdown(fake.handle, 'ž\nř', { bom: true, newline: '\r\n' }, original);
-  assert.deepEqual(result, encoder.encode('\ufeffž\r\nř'));
-  assert.deepEqual(fake.contents(), result);
+  const bytes = encodeMarkdown('ž\nř', { bom: true, newline: '\r\n' });
+  await writeMarkdown(fake.handle, bytes, original);
+  assert.deepEqual(fake.contents(), encoder.encode('\ufeffž\r\nř'));
   assert.equal(fake.aborted(), false);
 });
 
@@ -190,7 +206,7 @@ for (const failure of ['write', 'close'] as const) {
   test(`aborts after ${failure} failure and preserves the original error`, async () => {
     const original = encoder.encode('old');
     const fake = fakeHandle(original, failure);
-    await assert.rejects(writeMarkdown(fake.handle, 'new', { bom: false, newline: '\n' }), (error) => error === fake.error);
+    await assert.rejects(writeMarkdown(fake.handle, encoder.encode('new')), (error) => error === fake.error);
     assert.equal(fake.aborted(), true);
     assert.deepEqual(fake.contents(), original);
   });
@@ -214,7 +230,8 @@ test('accepts only local Markdown file URLs', () => {
 
 test('refuses to write a document too large to reopen', async () => {
   const fake = fakeHandle(encoder.encode('old'));
-  await assert.rejects(writeMarkdown(fake.handle, 'a'.repeat(MAX_FILE_BYTES + 1), { bom: false, newline: '\n' }), /limit/);
+  const bytes = encodeMarkdown('a'.repeat(MAX_FILE_BYTES - 4) + '\n', { bom: true, newline: '\r\n' });
+  await assert.rejects(writeMarkdown(fake.handle, bytes), /limit/);
   assert.equal(fake.created(), 0);
   assert.deepEqual(fake.contents(), encoder.encode('old'));
 });

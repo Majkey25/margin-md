@@ -190,19 +190,23 @@ test('extension editing, safe rendering and file-save regressions', { timeout: 6
     assert.equal(await page.locator('html').getAttribute('data-test-transition-calls'), transitionCalls);
     assert.equal(await page.locator('html').evaluate((root) => root.classList.contains('theme-switch')), false);
     assert.equal(await page.locator('#preview h1').innerText(), 'Prostor pro vaše myšlenky');
-    await page.evaluate(async () => {
+    const original = '\ufeff# Original\r\nOne\nTwo\r';
+    const fixture = await page.evaluateHandle(async (original) => {
       const root = await navigator.storage.getDirectory();
       const handle = await root.getFileHandle('regression.md', { create: true });
       const create = handle.createWritable.bind(handle);
       const stream = await create();
-      await stream.write('# Original');
+      await stream.write(original);
       await stream.close();
+      let writers = 0;
+      let pendingClose: Promise<void> | undefined;
       let failure = '';
       document.addEventListener('test-fail-write', () => { failure = 'write'; });
       document.addEventListener('test-fail-close', () => { failure = 'close'; });
       document.addEventListener('test-reset-save', () => { failure = ''; });
-      handle.createWritable = async () => {
-        const writable = await create();
+      handle.createWritable = async (options) => {
+        writers++;
+        const writable = await create(options);
         const write = writable.write.bind(writable);
         const close = writable.close.bind(writable);
         writable.write = async (data) => {
@@ -211,7 +215,7 @@ test('extension editing, safe rendering and file-save regressions', { timeout: 6
         };
         writable.close = async () => {
           if (failure === 'close') throw new DOMException('Close rejected', 'AbortError');
-          await new Promise((resolve) => setTimeout(resolve, 250));
+          await pendingClose;
           await close();
         };
         return writable;
@@ -227,10 +231,42 @@ test('extension editing, safe rendering and file-save regressions', { timeout: 6
         if (options?.mode !== 'readwrite') throw new Error('Directory picker requires write access');
         return root;
       };
-    });
+      return {
+        get writers() { return writers; },
+        async bytes() {
+          const file = await handle.getFile();
+          return Array.from(new Uint8Array(await file.arrayBuffer()));
+        },
+        holdClose() {
+          pendingClose = new Promise<void>((resolve) => {
+            document.addEventListener('test-release-close', () => resolve(), { once: true });
+          });
+        },
+      };
+    }, original);
+    const diskBytes = () => fixture.evaluate((file) => file.bytes());
+    const waitForSave = () => page.waitForFunction(() => !(document.querySelector('#save-as') as HTMLButtonElement).disabled);
+    await page.keyboard.press('Control+s');
+    await page.locator('#save-cancel').click();
+    await waitForSave();
+
     await page.locator('#open-file').click();
     await page.waitForFunction(() => document.querySelector('#doc-name')?.textContent === 'regression.md');
     const editor = page.locator('.cm-content');
+    const loadedStatus = await page.locator('#status-message').innerText();
+    assert.equal(await page.locator('#save-file').isDisabled(), true);
+    for (const shortcut of ['Control+s', 'Meta+s']) {
+      await editor.press(shortcut);
+      await waitForSave();
+      assert.deepEqual(await diskBytes(), Array.from(Buffer.from(original)), shortcut);
+      assert.equal(await fixture.evaluate((file) => file.writers), 0);
+      assert.equal(await page.locator('#status-message').innerText(), loadedStatus);
+    }
+    await editor.press('Meta+Shift+s');
+    assert.equal(await page.locator('#save-name').inputValue(), 'regression.md');
+    await page.locator('#save-cancel').click();
+    await waitForSave();
+
     await editor.fill('# Changed');
     await page.waitForFunction(() => document.querySelector('#preview h1')?.textContent === 'Changed');
     await openPreferences();
@@ -252,7 +288,23 @@ test('extension editing, safe rendering and file-save regressions', { timeout: 6
     await editorFont.selectOption('system');
     await editorSize.selectOption('14');
     await page.locator('#preferences-close').click();
-    await page.locator('#save-file').click();
+    await fixture.evaluate((file) => file.holdClose());
+    const changed = '\ufeff# Changed';
+    const encodingCount = await page.evaluateHandle((expected) => {
+      const encode = TextEncoder.prototype.encode;
+      let count = 0;
+      TextEncoder.prototype.encode = function (text) {
+        if (text === expected) count++;
+        return encode.call(this, text);
+      };
+      return () => {
+        TextEncoder.prototype.encode = encode;
+        return count;
+      };
+    }, changed);
+    await editor.press('Control+s');
+    assert.equal(await page.locator('#save-as').isDisabled(), true);
+    await editor.press('Meta+s');
     await editor.press('Control+z');
     await page.waitForFunction(() => document.querySelector('#dirty-state')?.textContent === 'Beze změn');
     assert.equal(await page.evaluate(() => {
@@ -260,10 +312,15 @@ test('extension editing, safe rendering and file-save regressions', { timeout: 6
       window.dispatchEvent(event);
       return event.defaultPrevented;
     }), true, 'pending write must guard unload after undo');
+    await page.evaluate(() => document.dispatchEvent(new Event('test-release-close')));
     await page.waitForFunction(() => document.querySelector('#status-message')?.textContent?.startsWith('Soubor uložen.'));
+    const changedBytes = Array.from(Buffer.from(changed));
+    assert.equal(await encodingCount.evaluate(finish => finish()), 1, 'encode the save snapshot once');
+    assert.equal(await fixture.evaluate((file) => file.writers), 1);
+    assert.deepEqual(await diskBytes(), changedBytes);
+    assert.equal((await editor.locator('.cm-line').allTextContents()).join('\n'), '# Original\nOne\nTwo\n');
     assert.equal(await page.locator('#dirty-state').innerText(), 'Neuložené změny');
 
-    const diskBytes = () => page.evaluate(async () => Array.from(new Uint8Array(await (await (await (await navigator.storage.getDirectory()).getFileHandle('regression.md')).getFile()).arrayBuffer())));
     const saveAsExisting = async () => {
       await page.locator('#save-as').click();
       await page.locator('#save-dialog').waitFor({ state: 'visible' });
@@ -272,14 +329,30 @@ test('extension editing, safe rendering and file-save regressions', { timeout: 6
       await page.locator('#discard-dialog').waitFor({ state: 'visible' });
       assert.equal(await page.locator('#discard-title').innerText(), 'Nahradit existující soubor?');
     };
-    const waitForSave = () => page.waitForFunction(() => !(document.querySelector('#save-as') as HTMLButtonElement).disabled);
 
     await editor.fill('# Save As');
+    const otherWriter = await page.evaluateHandle(async () => {
+      const root = await navigator.storage.getDirectory();
+      return (await root.getFileHandle('regression.md')).createWritable();
+    });
+    try {
+      await page.locator('#save-file').click();
+      await waitForSave();
+      assert.equal(await page.locator('#dirty-state').innerText(), 'Neuložené změny');
+      assert.equal(await editor.innerText(), '# Save As');
+      assert.equal(await page.locator('#status-message').getAttribute('data-error'), 'true');
+      assert.match(await page.locator('#status-message').innerText(), /Uložit jako/);
+      assert.deepEqual(await diskBytes(), changedBytes);
+    } finally {
+      await otherWriter.evaluate((writer) => writer.abort());
+      await otherWriter.dispose();
+    }
+
     await saveAsExisting();
     await page.locator('#discard-confirm').click();
     await waitForSave();
     assert.equal(await page.locator('#dirty-state').innerText(), 'Beze změn');
-    const savedBytes = Array.from(Buffer.from('# Save As'));
+    const savedBytes = Array.from(Buffer.from('\ufeff# Save As'));
     assert.deepEqual(await diskBytes(), savedBytes);
 
     await editor.fill('# Cancelled');

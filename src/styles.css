@@ -1849,7 +1849,8 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-.footer-right > * + * {
+/* A universal sibling selector also invalidates preview styles when Markdown blocks change. */
+.footer-right > :not(:first-child) {
   margin-left: 12px;
   padding-left: 12px;
   border-left: 1px solid var(--line-strong);
@@ -2848,7 +2849,7 @@ select {
     padding: 0 12px 6px;
   }
 
-  .footer-right > * + * {
+  .footer-right > :not(:first-child) {
     margin-left: 10px;
     padding-left: 10px;
   }

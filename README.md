@@ -98,7 +98,9 @@ One document is open per tab. Files must be UTF-8 and at most 5 MiB. UTF-8 BOM a
 
 Unsaved changes trigger a discard guard or the browser's close warning. There is no autosave or crash recovery.
 
-Save checks the destination's bytes before and after opening the temporary writable stream. A detected external change stops the write. This is not an atomic lock against another application changing the file afterward. A failed save to a newly created destination may leave a new empty file; it does not erase an existing destination through a save picker.
+Save checks the destination's bytes before and after opening the temporary writer and again before committing the file. If the bytes change, Margin stops the save. Other applications can still change the file after the final check.
+
+Margin requests exclusive write access. Browsers that support it block a second tab from writing to the same file at the same time. If the file is busy, your edits stay in the editor. Retry after the other save finishes or use **Save As** with a different name to keep both versions. A failed save to a new destination may leave an empty file.
 
 ## Development
 
