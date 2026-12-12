@@ -3,7 +3,7 @@
 A local Markdown editor for Chrome. Write the source, see a live preview, and save the file on your computer.
 
 [![Checks](https://github.com/Majkey25/margin-md/actions/workflows/ci.yml/badge.svg)](https://github.com/Majkey25/margin-md/actions/workflows/ci.yml)
-[![Stable release](https://img.shields.io/badge/release-v1.5.1-black?style=flat-square&logo=github&logoColor=white)](https://github.com/Majkey25/margin-md/releases/latest)
+[![Stable release](https://img.shields.io/badge/release-v1.5.2-black?style=flat-square&logo=github&logoColor=white)](https://github.com/Majkey25/margin-md/releases/latest)
 ![Chrome Manifest V3](https://img.shields.io/badge/Chrome-Manifest_V3-black?style=flat-square&logo=googlechrome&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-black?style=flat-square&logo=typescript&logoColor=white)
 ![Local files](https://img.shields.io/badge/files-local_only-black?style=flat-square)
@@ -94,7 +94,7 @@ To render Markdown opened directly through a `file:///` URL, enable **Allow acce
 
 ## File handling
 
-One document is open per tab. Files must be UTF-8 and at most 5 MiB. UTF-8 BOM and the first newline convention are preserved; mixed line endings become consistent on save.
+One document is open per tab. Files must be UTF-8 and at most 5 MiB. Saving an unchanged document back to its original file leaves every byte intact. When you save edits or use **Save As**, Margin preserves the UTF-8 BOM and uses the first line ending throughout the file.
 
 Unsaved changes trigger a discard guard or the browser's close warning. There is no autosave or crash recovery.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.2 | 2026-12-12
+
+* Keep typing and scrolling responsive in long documents by reusing word counts for unchanged text.
+* Skip writes to unchanged files so the Save shortcut preserves mixed line endings. Encode edited text only once per save.
+* Check for changes on disk again before committing a save. Request exclusive access in browsers that support it so two tabs cannot write to the same file at once.
+* Keep edits in the editor when a file is busy and offer **Save As** to keep both versions.
+
 ## 1.5.1 | 2026-11-14
 
 * Use English for the installed extension description, toolbar tooltip and editor page metadata.
