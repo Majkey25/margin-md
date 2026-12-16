@@ -82,6 +82,26 @@ Markdown supports headings, emphasis, links, quotes, nested lists, tables and di
 
 To render Markdown opened directly through a `file:///` URL, enable **Allow access to file URLs** in Margin's extension details. Files opened this way do not provide a writable file handle. Use **Save as** to choose a save destination.
 
+## Try a diagram in the editor
+
+Copy the fenced block below into a document in **GitHub** format. The preview should show the same three steps as the rendered example.
+
+```mermaid
+flowchart LR
+    A["Source"] --> B["Sandbox"]
+    B --> C["Static SVG"]
+```
+
+````md
+```mermaid
+flowchart LR
+    A["Source"] --> B["Sandbox"]
+    B --> C["Static SVG"]
+```
+````
+
+If the block stays as code, check the preview format and the opening fence. If only a large diagram fails, try the small sample first. [Rich preview](src/rich-preview.ts) coordinates rendering and [the sandbox](src/diagram.ts) produces the image. Keep interactive links in the surrounding Markdown.
+
 ## Privacy and permissions
 
 * Documents stay on your computer. There is no account, server, telemetry, or document upload.
