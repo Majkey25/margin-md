@@ -139,3 +139,7 @@ npm run test:browser
 `npm run build` produces `dist/`. Load that folder as an unpacked extension when developing. The browser test also runs the type check and production build.
 
 See [validation evidence](QA.md), [release changes](CHANGELOG.md), and [third-party notices](public/THIRD_PARTY_NOTICES.txt).
+
+## License
+
+Original project code and documentation are available under the [MIT License](LICENSE). See [third-party notices](public/THIRD_PARTY_NOTICES.txt) for bundled components.
