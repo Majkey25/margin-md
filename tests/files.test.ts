@@ -235,3 +235,12 @@ test('refuses to write a document too large to reopen', async () => {
   assert.equal(fake.created(), 0);
   assert.deepEqual(fake.contents(), encoder.encode('old'));
 });
+
+test('rejects Windows device stems with superscript digits or spaces before the extension', () => {
+  for (const name of ['COM¹.md', 'lpt².notes.markdown', 'Com³.MD', 'NUL .md']) {
+    assert.throws(() => validateMarkdownName(name));
+  }
+  for (const name of ['com10.md', 'output².md', 'LPT3-notes.md']) {
+    assert.doesNotThrow(() => validateMarkdownName(name));
+  }
+});

@@ -50,7 +50,7 @@ export type SaveTarget =
 export function validateMarkdownName(name: string): void {
   if (
     !name || name !== name.trim() || /[<>:"/\\|?*\u0000-\u001f]/.test(name) ||
-    name.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) ||
+    /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *\./i.test(name) ||
     !/\.(md|markdown)$/i.test(name)
   ) {
     throw new Error('Zadejte platný název souboru s příponou .md nebo .markdown.');

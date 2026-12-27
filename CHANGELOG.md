@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.3 | 2026-12-27
+
+- Reject Windows device names such as COM¹.md and NUL .md before opening a save target.
+
 ## 1.5.2 | 2026-12-12
 
 * Keep typing and scrolling responsive in long documents by reusing word counts for unchanged text.
