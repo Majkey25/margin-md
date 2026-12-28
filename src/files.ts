@@ -24,7 +24,9 @@ export function decodeMarkdown(bytes: Uint8Array): { source: string; format: Tex
 }
 
 export function encodeMarkdown(source: string, format: TextFormat): Uint8Array<ArrayBuffer> {
-  const text = source.replace(/\r\n|\r|\n/g, format.newline);
+  const text = format.newline === '\n' && !source.includes('\r')
+    ? source
+    : source.replace(/\r\n|\r|\n/g, format.newline);
   return new TextEncoder().encode((format.bom ? '\ufeff' : '') + text);
 }
 
