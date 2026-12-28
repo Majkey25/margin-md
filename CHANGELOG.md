@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.4 | 2026-12-28
+
+- Skip redundant line ending conversion when saving Markdown that already uses LF.
+
 ## 1.5.3 | 2026-12-27
 
 - Reject Windows device names such as COM¹.md and NUL .md before opening a save target.

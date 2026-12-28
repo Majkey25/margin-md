@@ -26,6 +26,17 @@ test('preserves UTF-8 BOM and first newline style', async () => {
   assert.deepEqual(decodeMarkdown(encoder.encode('a')).format, { bom: false, newline: '\n' });
 });
 
+test('encodes editor text and mixed line endings with the selected newline and BOM', () => {
+  for (const newline of ['\n', '\r', '\r\n'] as const) {
+    for (const bom of [false, true]) {
+      const expected = encoder.encode((bom ? '\ufeff' : '') + ['Text', '', 'kůň', '😀', ''].join(newline));
+      for (const source of ['Text\n\nkůň\n😀\n', 'Text\r\n\nkůň\r😀\n']) {
+        assert.deepEqual(encodeMarkdown(source, { newline, bom }), expected);
+      }
+    }
+  }
+});
+
 test('rejects invalid UTF-8, extensions and oversized files', async () => {
   assert.throws(() => decodeMarkdown(Uint8Array.of(0xff)), TypeError);
   await assert.rejects(readMarkdown(new File(['a'], 'notes.txt')), /příponou/);
